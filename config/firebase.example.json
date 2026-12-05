@@ -1,0 +1,11 @@
+{
+  "GREENFIX_FIREBASE": true,
+  "FIREBASE_PROJECT_ID": "your-project",
+  "FIREBASE_APP_ID": "your-platform-app-id",
+  "FIREBASE_API_KEY": "your-platform-api-key",
+  "FIREBASE_SENDER_ID": "your-sender-id",
+  "FIREBASE_AUTH_DOMAIN": "your-project.firebaseapp.com",
+  "FIREBASE_STORAGE_BUCKET": "your-project.firebasestorage.app",
+  "FCM_VAPID_KEY": "your-web-push-public-key",
+  "GREENFIX_WEB_URL": "https://your-project.web.app"
+}

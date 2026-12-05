@@ -1,0 +1,12 @@
+{
+  "@@locale": "en",
+  "appName": "GreenFix",
+  "overview": "Overview",
+  "communityMap": "Community map",
+  "myReports": "My reports",
+  "admin": "Staff dashboard",
+  "reportIssue": "Report an issue",
+  "communityOverview": "Community overview",
+  "recentReports": "Recent reports",
+  "repairProgress": "Repair progress"
+}

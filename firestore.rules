@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function resident() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function staff() { return resident() && request.auth.token.get('admin', false) == true; }
+    function bounded(text, min, max) { return text is string && text.size() >= min && text.size() <= max; }
+    function status(p) { return p == 0 ? 'Submitted' : p < 25 ? 'Under review' : p < 100 ? 'In progress' : 'Completed'; }
+    function photo(urls, i, id, owner) {
+      return urls.size() <= i || (urls[i] is string &&
+        urls[i].matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/photos%2F' + owner + '%2F' + id + '%2F[^?]+[?].*') ||
+        (urls[i] is string && urls[i].matches('http://(localhost|127[.]0[.]0[.]1|10[.]0[.]2[.]2):9199/v0/b/[^/]+/o/photos%2F' + owner + '%2F' + id + '%2F[^?]+[?].*')));
+    }
+    function details(d, id) {
+      return bounded(d.title,1,100) && bounded(d.description,1,2000) &&
+        d.category in ['Pothole','Road damage','Sidewalk','Wall','Streetlight','Drainage','Other'] &&
+        d.severity in ['Low','Medium','High'] && d.location is map && d.location.keys().hasOnly(['point','address']) &&
+        bounded(d.location.address,0,250) && (d.location.point is latlng || (d.location.point == null && d.location.address.size() > 0)) &&
+        d.photoUrls is list && d.photoUrls.size() >= 1 && d.photoUrls.size() <= 5 &&
+        photo(d.photoUrls,0,id,d.reporterId) && photo(d.photoUrls,1,id,d.reporterId) &&
+        photo(d.photoUrls,2,id,d.reporterId) && photo(d.photoUrls,3,id,d.reporterId) && photo(d.photoUrls,4,id,d.reporterId);
+    }
+    function event(e, value) {
+      return e is map && e.keys().hasOnly(['value','note','timestamp','updatedBy']) &&
+        e.value == value && e.updatedBy == request.auth.uid && bounded(e.note,1,1000) && e.timestamp is timestamp;
+    }
+    match /users/{uid} {
+      allow read: if resident() && request.auth.uid == uid;
+      function profile(d) {
+        return request.auth.uid == uid && d.keys().hasOnly(['name','email','role','createdAt']) &&
+          bounded(d.name,0,256) && bounded(d.email,0,320) && d.role == (staff() ? 'admin' : 'resident');
+      }
+      allow create: if resident() && profile(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if resident() && profile(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+      match /devices/{device} {
+        allow read, delete: if resident() && request.auth.uid == uid;
+        allow create, update: if resident() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['token']) && bounded(request.resource.data.token,1,2048);
+      }
+    }
+    match /reports/{id} {
+      allow read: if true;
+      function newReport(d) {
+        return id.matches('GF-[A-Z0-9-]{1,64}') && d.keys().hasOnly(['title','description','category','severity','location','photoUrls','status','progress','progressHistory','upvotes','reporterId','assignedTo','createdAt','updatedAt','disposition','reason','afterPhotos']) &&
+          d.reporterId == request.auth.uid && d.progress is int && d.progress == 0 && d.status == 'Submitted' &&
+          d.upvotes == 0 && d.assignedTo == '' && d.afterPhotos == [] && d.disposition == 'Active' && d.reason == '' &&
+          d.createdAt == request.time && d.updatedAt == request.time && d.progressHistory is list &&
+          d.progressHistory.size() == 1 && event(d.progressHistory[0],0) && details(d,id);
+      }
+      allow create: if resident() && newReport(request.resource.data);
+      function ownerEdit(d) {
+        return request.auth.uid == resource.data.reporterId && resource.data.progress == 0 && resource.data.disposition == 'Active' &&
+          d.diff(resource.data).affectedKeys().hasOnly(['title','description','category','severity','location','photoUrls','updatedAt']) &&
+          d.updatedAt == request.time && details(d,id);
+      }
+      function staffEdit(d) {
+        let old = resource.data.progressHistory;
+        let next = d.progressHistory;
+        return staff() && d.diff(resource.data).affectedKeys().hasOnly(['progress','status','updatedAt','progressHistory','assignedTo','reason','afterPhotos','disposition']) &&
+          d.progress is int && d.progress >= 0 && d.progress <= 100 && d.status == status(d.progress) && d.updatedAt == request.time &&
+          d.disposition in ['Active','Duplicate','Rejected'] && bounded(d.reason,d.disposition == 'Active' ? 0 : 1,500) && bounded(d.assignedTo,0,100) &&
+          d.afterPhotos is list && d.afterPhotos.size() >= resource.data.afterPhotos.size() && d.afterPhotos.size() <= resource.data.afterPhotos.size()+5 &&
+          next is list && next.size() == old.size()+1 && next == old.concat([next[old.size()]]) && event(next[old.size()],d.progress);
+      }
+      function newVote(d) {
+        let path = /databases/$(database)/documents/reports/$(id)/votes/$(request.auth.uid);
+        return d.diff(resource.data).affectedKeys().hasOnly(['upvotes']) && d.upvotes == resource.data.upvotes+1 && !exists(path) && existsAfter(path);
+      }
+      allow update: if resident() && (ownerEdit(request.resource.data) || staffEdit(request.resource.data) || newVote(request.resource.data));
+      match /votes/{uid} {
+        allow get: if resident() && uid == request.auth.uid;
+        allow create: if resident() && uid == request.auth.uid && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time &&
+          getAfter(/databases/$(database)/documents/reports/$(id)).data.upvotes == get(/databases/$(database)/documents/reports/$(id)).data.upvotes+1;
+      }
+    }
+  }
+}

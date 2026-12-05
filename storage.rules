@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /photos/{uid}/{reportId}/{file} {
+      allow get: if true;
+      allow create, update: if request.auth != null && request.auth.uid == uid &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous' &&
+        reportId.matches('GF-[A-Z0-9-]{1,64}') && file.matches('[a-z0-9-]+[.]jpg') &&
+        request.resource.contentType == 'image/jpeg' && request.resource.size > 0 &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        (!firestore.exists(/databases/(default)/documents/reports/$(reportId)) ||
+         request.auth.token.get('admin', false) == true ||
+         (firestore.get(/databases/(default)/documents/reports/$(reportId)).data.reporterId == uid &&
+          firestore.get(/databases/(default)/documents/reports/$(reportId)).data.progress == 0 &&
+          firestore.get(/databases/(default)/documents/reports/$(reportId)).data.disposition == 'Active'));
+    }
+  }
+}
